@@ -1,18 +1,23 @@
 # Linux-Health-Check
 
-LINUX-HEALTH-CHECK is a quick & dirty way to grab a full snapshot of a Linux VM. The script (health_check.sh) pulls together system details, storage layout, networking, service status, Azure info, and RPM drift into one easy to read report. It does not touch or modify the system at all. It just tells you what shape the VM is in.
+LINUX-HEALTH-CHECK is a quick & dirty way to grab a full snapshot of a Linux VM. There are two scripts, one for each cloud:
+
+| Script | Platform |
+|---|---|
+| `health_report.sh` | RHEL on Azure |
+| `health_report_aws.sh` | RHEL on AWS EC2, including GovCloud |
+
+Each one pulls together system details, storage layout, networking, service status, cloud platform info, and RPM drift into one easy to read report. Neither one touches or modifies the system at all. They just tell you what shape the VM is in.
 
 The goal is to save time and give teams a clean baseline before upgrades, patching, or troubleshooting sessions.
 
-# What This Script Does
-The script collects a bunch of useful details and puts them into a single report. Here is what it checks:
+# What the Scripts Do
+Each script collects a bunch of useful details and puts them into a single report. Here is what both of them check:
 - System identity and SELinux mode
 - OS release and kernel
 - Uptime, load, and basic performance data
 - Memory and swap usage
-- Filesystems and storage
-- Azure disk layout and SMART health (when available)
-- Azure Linux Agent status and basic Azure metadata
+- Filesystems, storage, and LVM layout
 - Network configuration, DNS, and old ifcfg scripts
 - Enabled and failed services
 - Repositories and third-party RPMs
@@ -20,51 +25,71 @@ The script collects a bunch of useful details and puts them into a single report
 - Key config files
 - Basic log errors
 
+**Azure (`health_report.sh`) adds:**
+- Azure disk layout and SMART health (when available)
+- Azure Linux Agent status and basic Azure metadata
+
+**AWS (`health_report_aws.sh`) adds:**
+- SSM Agent status
+- Instance details through IMDSv2 (instance ID, type, AMI, AZ, region)
+- Disk serials, so NVMe devices can be matched to their EBS volumes
+- Loaded ENA and NVMe drivers
+- Installed kernels and `/boot` free space
+- NetworkManager keyfiles, effective sshd config, and sysctl.d settings
+
 This makes it easier for teams to compare systems, catch problems early, and avoid upgrade failures caused by things like low disk space or broken services.
 
-# What This Script Does Not Do
+# What the Scripts Do Not Do
 - No system changes
 - No service restarts
 - No package installs
 - No deletions
 - No LEAPP commands
-- No Azure API calls that alter the VM
+- No cloud API calls that alter the VM
 
-It’s read only. The only file it writes is the final report.
+They're read only. The only file they write is the final report. The AWS metadata lookups only read from the local instance metadata service.
+
+`rpm -Va` reads every packaged file on the system, so expect a few minutes of disk and CPU use while it runs. On burstable instances (Azure B-series, AWS t2/t3) that uses CPU credits.
 
 # **How to Use**
 
 Clone the repo:
 
 ```
-git clone https://github.com/your-org/LINUX-HEALTH-CHECK.git
-cd LINUX-HEALTH-CHECK
+git clone https://github.com/m-quintero/Linux-Health-Check.git
+cd Linux-Health-Check
 ```
 
-Make the script executable:
+Make the scripts executable:
 
 ```
-chmod +x health_check.sh
+chmod +x health_report.sh health_report_aws.sh
 ```
 
-Run it as root:
+Run the one for your cloud as root:
 
 ```
-sudo ./health_check.sh
+sudo ./health_report.sh
+```
+
+```
+sudo ./health_report_aws.sh
 ```
 
 Your report will be created at:
 
-```
-/root/health_report.txt
-```
+| Script | Report location |
+|---|---|
+| `health_report.sh` | `/root/health_report.txt` (overwritten each run) |
+| `health_report_aws.sh` | `/root/health_report_<hostname>_<date>_<time>.txt` (one per run) |
+
+**Running the AWS script through SSM:** it also prints the full report to stdout when it finishes, so it works with SSM Run Command (`AWS-RunShellScript`). The report is usually too long for the console output, so send the output to S3 with `--output-s3-bucket-name`. The upload uses the instance's own role, so the instance profile needs `s3:PutObject` on that bucket.
 
 ---
 
 # **Sample Output (Real Example)**
 
-Below are small pieces of the report so you can see what the script produces. These samples were taken from an actual run.
-
+Below are small pieces of the Azure report so you can see what the script produces. These samples were taken from an actual run. AWS samples will be added after a real run.
 
 **System Identity:**
 
@@ -119,12 +144,13 @@ This kind of detail makes it easy to spot problems before an upgrade.
 
 # **Versioning**
 
-* v1.0 – Initial release
+* v1.0 – Initial release (Azure)
+* v2.0 – Added `health_report_aws.sh` for RHEL on AWS EC2, including GovCloud
 
 
 # **Contributing**
 
-If y'all want to improve the script:
+If y'all want to improve the scripts:
 
 * Add checks
 * Add new output sections
